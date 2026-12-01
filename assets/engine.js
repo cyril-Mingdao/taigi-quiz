@@ -134,9 +134,22 @@ const KINDS = {
       const others = LESSON.items.filter(o => o.ty !== item.ty && o.tl !== item.tl && !item.sent.includes(o.ty)).map(o => o[mode]);
       return { correct, options: shuffle([correct, ...distractors(correct, others, 3)]) };
     },
+    /* 句型詞（若到…時、會…袂、愈..愈..）：各段依序挖空（2026-12-01） */
+    cut(it) {
+      const parts = it.sent.includes(it.ty) ? [it.ty] : it.ty.split(/…+|\.{2,}|．+/).filter(Boolean);
+      const out = [];
+      let pos = 0;
+      for (const p of parts) {
+        const i = it.sent.indexOf(p, pos);
+        if (i < 0) break;
+        out.push(it.sent.slice(pos, i));
+        pos = i + p.length;
+      }
+      out.push(it.sent.slice(pos));
+      return out;
+    },
     blanked(it) {
-      const i = it.sent.indexOf(it.ty);
-      return escapeHtml(it.sent.slice(0, i)) + '<span class="blank">＿＿＿</span>' + escapeHtml(it.sent.slice(i + it.ty.length));
+      return this.cut(it).map(escapeHtml).join('<span class="blank">＿＿＿</span>');
     },
     render(q, box) {
       const it = q.item;
@@ -150,7 +163,7 @@ const KINDS = {
     },
     record(q, answer) {
       const it = q.item;
-      return { q: `【${this.modeName[q.mode]}】${it.sent.replace(it.ty, '＿＿')}（${it.md}）`, a: answer, c: q.correct, pts: answer === q.correct ? PER_Q : 0 };
+      return { q: `【${this.modeName[q.mode]}】${this.cut(it).join('＿＿')}（${it.md}）`, a: answer, c: q.correct, pts: answer === q.correct ? PER_Q : 0 };
     }
   },
 
