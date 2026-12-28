@@ -3,7 +3,8 @@
    臺中明道中學 詹宗龍 製作
 
    規則：每次 25 題、每題 4 分（滿分 100）。每題作答後立即鎖定並跳下一題，不能回頭修改。
-   形音義每題要依序選「聲母／韻母／聲調／變調」（每個音節 4 格），依答對格數按比例給分。
+   形音義分兩種模式（2026-12-28）：模式A（預設）每題只問一個字的聲母、韻母、本調或變調，四選一，出題方式同「課文綜合驗收」；
+   模式B 每題要依序選「聲母／韻母／聲調／變調」（每個音節 4 格），依答對格數按比例給分。網址加 ?mode=B 會先選好模式B。
    心智圖配對（2026-11-22）：每題一句課文，選出它屬於心智圖的佗一个區塊；選項沿用課堂遊戲頁審核過的 4 個（只打亂順序）。
    交卷後顯示分數與每題參考答案，成績送到收件程式；可以重複測驗，每次都會記錄。
    題庫（LESSON.items）由 build.py 從練習版網頁擷取後寫在各課頁面裡。 */
@@ -230,7 +231,102 @@ const KINDS = {
     }
   },
 
-  /* 形音義：聽音、看字，依序選出每個音節的聲母、韻母、聲調、變調；按答對格數比例給分 */
+  /* 形音義 模式A：一題問一項；題庫 LESSON.itemsA 已排除又唸作、腔口差（s.n＝不可當錯誤選項的別讀、s.x＝聲調有別讀不考） */
+  HINGIM_A: {
+    ASK: { i: '聲母', f: '韻母', t: '本調', s: '變調' },
+    IG: [['p', 'ph', 'b', 'm'], ['t', 'th', 'l', 'n'], ['k', 'kh', 'g', 'ng', 'h'], ['ts', 'tsh', 's', 'j'], ['無聲母', 'h', 'g', 'b']],
+    /* 地方腔都通的講法，不可當錯誤選項 */
+    IV: { j: ['l', 'g'], l: ['j', 'n'], n: ['l'], g: ['j'], b: ['m'], m: ['b'] },
+    FV: [['ue', 'e'], ['un', 'in'], ['iong', 'iang'], ['enn', 'inn'], ['ueh', 'eh'], ['uinn', 'ng'], ['iunn', 'ionn'], ['io', 'ioo'], ['o', 'oo'], ['oh', 'ooh'], ['uan', 'un'], ['ing', 'in'], ['iann', 'ia'], ['ah', 'ap'], ['uan', 'uainn']],
+    lev(a, b) {
+      let p = Array.from({ length: b.length + 1 }, (_, j) => j);
+      for (let i = 1; i <= a.length; i++) {
+        const c = [i];
+        for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        p = c;
+      }
+      return p[b.length];
+    },
+    can(w, i, k) {
+      const s = w.sy[i];
+      return !!s && !(s.x && (k === 't' || k === 's')) && (k !== 's' || (i < w.sy.length - 1 && /^\d$/.test(s.s)));
+    },
+    any(w, k) { return w.sy.some((_, i) => this.can(w, i, k)); },
+    /** 四個選項：正確答案＋三個相似的 */
+    part(s, k) {
+      const a = s[k];
+      let p;
+      if (k === 'i') {
+        p = [];
+        this.IG.forEach(g => { if (g.includes(a)) p.push(...shuffle(g)); });
+        p.push(...shuffle(['p', 'ph', 'b', 'm', 't', 'th', 'l', 'n', 'k', 'kh', 'g', 'h', 'ts', 'tsh', 's', '無聲母']));
+        p = p.filter(x => !(this.IV[a] || []).includes(x));
+      } else if (k === 'f') {
+        const near = x => this.lev(a, x) / Math.max(a.length, x.length);
+        const all = [...new Set(LESSON.itemsA.flatMap(w => w.sy.filter(Boolean).map(y => y.f)))];
+        p = shuffle(all.filter(x => x !== a && !this.FV.some(v => v.includes(a) && v.includes(x))).sort((x, y) => near(x) - near(y)).slice(0, 6));
+      } else {
+        const stop = /[ptkh]$/.test(s.f);
+        p = stop ? (k === 't' ? ['4', '8', ...shuffle(['2', '3', '5', '7'])] : shuffle(['8', '4', '2', '3'])) : shuffle(['1', '2', '3', '5', '7']);
+        if (k === 's') {
+          if (s.t === '5') p = p.filter(x => x !== '3');
+          if (p.length < 5) p.push(...shuffle(['1', '7', '5']));
+        }
+      }
+      const other = (s.n || {})[k === 's' ? 't' : k] || [];
+      return [a, ...new Set(p.filter(x => x !== a && !other.includes(x)))].slice(0, 4);
+    },
+    /** 25 題：四種問法平均、一詞一題、不連續兩題問同一項 */
+    questions() {
+      const n = QUIZ_COUNT, all = shuffle(LESSON.itemsA), uniq = all.filter((w, i) => all.findIndex(o => o.ty === w.ty) === i);
+      const words = uniq.length >= n ? uniq : all;   // 課文重複出現的詞，題數夠就不重複考
+      const kinds = shuffle(['i', 'f', 't', 's']), cnt = {}, used = new Set();
+      let qs = [];
+      for (let i = 0; i < n; i++) cnt[kinds[i % 4]] = (cnt[kinds[i % 4]] || 0) + 1;
+      const add = (w, k) => { used.add(w); qs.push(this.build(w, k)); };
+      ['s', 'i', 'f', 't'].forEach(k => words.forEach(w => { if (cnt[k] > 0 && !used.has(w) && this.any(w, k)) { cnt[k]--; add(w, k); } }));
+      words.forEach(w => { if (qs.length < n && !used.has(w)) add(w, shuffle(['i', 'f', 't']).find(k => this.any(w, k))); });
+      const out = [];
+      qs = shuffle(qs);
+      while (qs.length) {
+        const left = k => qs.filter(q => q.part === k).length, pre = out.length ? out[out.length - 1].part : '';
+        const best = qs.filter(q => q.part !== pre).sort((x, y) => left(y.part) - left(x.part))[0] || qs[0];
+        qs.splice(qs.indexOf(best), 1);
+        out.push(best);
+      }
+      return out;
+    },
+    build(item, k) {
+      const at = shuffle(item.sy.map((_, i) => i).filter(i => this.can(item, i, k)))[0], s = item.sy[at];
+      const lab = x => k === 't' || k === 's' ? `第${x}調` : x;
+      return { item, mode: 'A-' + k, part: k, at, correct: lab(s[k]), options: shuffle(this.part(s, k).map(lab)) };
+    },
+    render(q, box) {
+      const it = q.item, ch = Array.from(it.ty), s = it.sy[q.at], c = `「${escapeHtml(ch[q.at])}」`;
+      const ask = { i: `${c}的聲母是佗一个？`, f: `${c}的韻母是佗一个？`, t: `${c}的本調是第幾調？`, s: `${c}本調第${s.t}調，佇遮愛變第幾調？` }[q.part];
+      box.innerHTML = `
+        <div class="qz-ask">${ask}</div>
+        <div class="hg-word">
+          <span class="hg-ty">${ch.map((x, i) => i === q.at ? `<em>${escapeHtml(x)}</em>` : escapeHtml(x)).join('')}</span>
+          <button class="qz-play small" type="button" aria-label="播放聲音">🔊</button>
+        </div>
+        <div class="qz-hint">華語：${escapeHtml(it.md)}</div>
+        <div class="qz-options"></div>`;
+      const pb = box.querySelector('.qz-play');
+      let snd = it.tl;   // 考本調時播單字本調；沒有單字錄音就播整詞
+      if (q.part === 't') try { const r = MdSnd.resolve(s.y); if (r && r.length) snd = s.y; } catch (e) { /* 播整詞 */ }
+      const play = () => playWord(snd, pb, snd === it.tl ? it.ty : ch[q.at]);
+      pb.addEventListener('click', play);
+      setTimeout(() => { if (quiz.questions[quiz.idx] === q) play(); }, 500);
+      renderChoices(q, box.querySelector('.qz-options'));
+    },
+    record(q, answer) {
+      const it = q.item;
+      return { q: `【模式A・${this.ASK[q.part]}】${it.ty}的「${Array.from(it.ty)[q.at]}」（${it.md}）`, a: answer, c: q.correct, pts: answer === q.correct ? PER_Q : 0 };
+    }
+  },
+
+  /* 形音義 模式B：聽音、看字，依序選出每個音節的聲母、韻母、聲調、變調；按答對格數比例給分 */
   HINGIM: {
     modes: ['all'],
     modeName: { all: '聲母韻母聲調變調' },
@@ -299,7 +395,7 @@ const KINDS = {
       const right = q.steps.filter((st, k) => q.chosen[k] === st.correct).length;
       const bySyl = arr => it.syl.map((s, si) => s.map((_, ti) => arr[q.steps.findIndex(st => st.si === si && st.ti === ti)]).join(' ')).join('｜');
       return {
-        q: `${it.ty}（${it.tl}，${it.md}）`,
+        q: `【模式B】${it.ty}（${it.tl}，${it.md}）`,
         a: bySyl(q.chosen), c: bySyl(q.steps.map(st => st.correct)),
         pts: Math.round(PER_Q * right / q.steps.length * 100) / 100,
         steps: `${right}/${q.steps.length}`
@@ -329,7 +425,18 @@ const KINDS = {
   }
 };
 
-const K = KINDS[LESSON.kind];
+let K = KINDS[LESSON.kind];
+
+/* 形音義：作答前選模式A（預設）或模式B */
+const HG_RULE = {
+  A: '每題只問<b>一個字</b>的聲母、韻母、本調或變調，四選一；答對得 4 分。',
+  B: '每題依序選出每個音節的<b>聲母、韻母、聲調、變調</b>；每題 4 分依答對格數按比例給分。'
+};
+function setHingimMode(m) {
+  K = m === 'B' ? KINDS.HINGIM : KINDS.HINGIM_A;
+  document.querySelectorAll('.hg-mode').forEach(b => { const on = b.dataset.m === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  document.getElementById('hg-rule').innerHTML = HG_RULE[m];
+}
 
 /** 四選一選項：點了就鎖定，停一下再跳下一題（不顯示對錯，交卷後才公布） */
 function renderChoices(q, grid) {
@@ -345,6 +452,7 @@ function renderChoices(q, grid) {
 /* ===================== 作答流程 ===================== */
 
 function buildQuestions() {
+  if (K.questions) return K.questions();
   return assignModes(pickItems(LESSON.items, QUIZ_COUNT), K.modes)
     .map(({ item, mode }) => Object.assign({ item, mode }, K.build(item, mode)));
 }
@@ -409,7 +517,7 @@ function finishQuiz() {
   }).join('');
   document.getElementById('rs-score').textContent = total;
   document.getElementById('rs-summary').innerHTML =
-    `答對 <b>${right}</b> / ${QUIZ_COUNT} 題` + (LESSON.kind === 'HINGIM' ? '（部分答對按比例給分）' : '') +
+    `答對 <b>${right}</b> / ${QUIZ_COUNT} 題` + (LESSON.kind === 'HINGIM' ? (K === KINDS.HINGIM ? '（模式B，部分答對按比例給分）' : '（模式A）') : '') +
     `｜作答時間 ${Math.round((Date.now() - quiz.startedAt) / 1000)} 秒`;
   document.getElementById('rs-table').innerHTML = `<table class="rs-table">
     <tr><th>#</th><th>題目</th><th>你的答案</th><th>參考答案</th><th>得分</th></tr>${rows}</table>`;
@@ -499,9 +607,19 @@ document.getElementById('intro-rules').innerHTML = {
   SIANN: '<li>四種出題方式混合：聽音檔選台語、聽音檔選台羅、看台語選台羅、看台羅選台語。</li>',
   SUANSU: '<li>每題一句挖空的句子，選出最適合填入的台語語詞或台羅拼音。</li>',
   TAUKU: '<li>每題依順序點選語詞排成句子（有 2 个語詞是用袂著的），按「確定這題」送出。</li>',
-  HINGIM: '<li>每題依序選出每個音節的<b>聲母、韻母、聲調、變調</b>；每題 4 分依答對格數按比例給分。</li>',
+  HINGIM: '<li id="hg-rule"></li>',
   SIMTI: '<li>每題一句課文，選出它屬於<b>心智圖的佗一个區塊</b>（四選一）。</li>'
 }[LESSON.kind] + document.getElementById('intro-rules').innerHTML;
+
+if (LESSON.kind === 'HINGIM') {
+  document.getElementById('intro-rules').insertAdjacentHTML('beforebegin', `
+    <div class="hg-modes" role="group" aria-label="選擇測驗模式">
+      <button type="button" class="hg-mode" data-m="A"><b>模式A</b><span><i>每題只問一項，</i><i>較簡單</i></span></button>
+      <button type="button" class="hg-mode" data-m="B"><b>模式B</b><span><i>整個詞逐項拼，</i><i>較有挑戰</i></span></button>
+    </div>`);
+  document.querySelectorAll('.hg-mode').forEach(b => b.addEventListener('click', () => setHingimMode(b.dataset.m)));
+  setHingimMode(/[?&]mode=b\b/i.test(location.search) ? 'B' : 'A');
+}
 
 bindProfileForm();
 document.getElementById('btn-start').addEventListener('click', startQuiz);

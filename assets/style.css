@@ -2171,3 +2171,13 @@
 /* 作答頁滿版（2026-11-15 老師要求：左右留白移除，把空間讓給課文與題目）；管理頁維持自己的寬度 */
 body:not(.admin-mode) .container { max-width: none; }
 body:not(.admin-mode):not(.index-page) { padding-left: max(8px, 1.2vw); padding-right: max(8px, 1.2vw); }
+
+    /* 形音義：模式A／模式B 選擇鈕、模式A 標出要問的字（2026-12-28） */
+    .hg-ty em { font-style: normal; background: #FFD400; color: #111; border-radius: .14em; padding: 0 .1em; }
+    .hg-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0 14px; }
+    .hg-mode { font: inherit; cursor: pointer; background: #fff; color: #111; border: 3px solid #111; border-radius: 14px; padding: 12px 8px; text-align: center; }
+    .hg-mode b { display: block; font-size: 1.35em; }
+    .hg-mode span { display: block; margin-top: 2px; font-size: .92em; text-wrap: balance; }
+    .hg-mode i { font-style: normal; display: inline-block; white-space: nowrap; }
+    .hg-mode.on { background: #111; color: #FFD400; }
+    .hg-mode:focus-visible { outline: 3px solid #FFD400; outline-offset: 2px; }
